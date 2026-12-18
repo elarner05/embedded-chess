@@ -2,8 +2,4 @@
 #include <Arduino.h>
 
 #include "Types.h"
-#include "Game.h"
-
-
-int evaluatePosition(const struct GameState &game);
-struct Ply engineMove(const struct GameState &game);
+bool engineMove(const Position &position, unsigned long thinkTimeMs, Ply &move);

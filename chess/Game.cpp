@@ -7,9 +7,9 @@
 
 struct GameState game = { };
 
-static bool checkForCheckAfterPly(Ply ply, GameState &game, bool enPassant = false, bool castle = false);
+static bool checkForCheckAfterPly(Ply ply, Position &game, bool enPassant = false, bool castle = false);
 
-bool hasCastlingRight(const GameState &game, bool black, bool kingSide) {
+bool hasCastlingRight(const Position &game, bool black, bool kingSide) {
   const int rank = black ? 0 : 7;
   const int rookFile = kingSide ? 7 : 0;
   return !(black ? game.blackKingHasMoved : game.whiteKingHasMoved) &&
@@ -71,7 +71,7 @@ bool checkAttemptedPromotion(const struct GameState &game) {
   return (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WPAWN && game.selectedPly.to.y == 0) || (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BPAWN && game.selectedPly.to.y == 7);
 }
 
-static bool isEnPassant(const GameState &game, Ply ply) {
+static bool isEnPassant(const Position &game, Ply ply) {
   const Piece moving = game.board[ply.from.y][ply.from.x];
   return (moving == WPAWN || moving == BPAWN) &&
          ply.from.x != ply.to.x && game.board[ply.to.y][ply.to.x] == BLANK_SPACE;
@@ -179,7 +179,7 @@ void handleMove(struct GameState &game) {
 }
 
 // Big valid move function, checks all rules (castling, en passent, check, etc)
-bool validMove(int x1, int y1, int x2, int y2, GameState &game) {
+bool validMove(int x1, int y1, int x2, int y2, Position &game) {
   auto &board = game.board;
   const Ply previousPly = game.previousPly;
   bool enPassant = false;
@@ -496,7 +496,7 @@ inline bool isEnemy(Piece p, bool turn) {
   return (!turn && p > WKING && p != BLANK_SPACE) || (turn && p < BPAWN && p != BLANK_SPACE);
 }
 
-bool checkForCheck(struct GameState &game) {
+bool checkForCheck(const Position &game) {
   int kx, ky;
   if (game.turn) {kx=game.kingSquares[1].x;ky=game.kingSquares[1].y;} else {kx=game.kingSquares[0].x;ky=game.kingSquares[0].y;}
   
@@ -543,7 +543,7 @@ bool checkForCheck(struct GameState &game) {
   return false;
 }
 
-static bool checkForCheckAfterPly(Ply ply, GameState &game, bool enPassant, bool castle) {
+static bool checkForCheckAfterPly(Ply ply, Position &game, bool enPassant, bool castle) {
   auto &board = game.board;
   const Piece moving = board[ply.from.y][ply.from.x];
   const Piece captured = board[ply.to.y][ply.to.x];
@@ -944,7 +944,7 @@ bool checkForGameOver(struct GameState &game) {
 }
 
 
-static void revokeRookRight(GameState &game, Piece piece, Square square) {
+static void revokeRookRight(Position &game, Piece piece, Square square) {
   if (square.x != 0 && square.x != 7) {
     return;
   }
@@ -955,8 +955,8 @@ static void revokeRookRight(GameState &game, Piece piece, Square square) {
   }
 }
 
-// Applies a validated move for both live play and notation replay.
-void playMove(Ply ply, GameState &game) {
+// Applies a validated move without changing repetition history or UI state.
+void applyPly(Ply ply, Position &game) {
   auto &board = game.board;
   const Piece moving = board[ply.from.y][ply.from.x];
   const Piece captured = board[ply.to.y][ply.to.x];
@@ -974,7 +974,6 @@ void playMove(Ply ply, GameState &game) {
 
   if (pawnMoved || captured != BLANK_SPACE) {
     game.plyClock = 0;
-    resetHashStorage(game);
   } else {
     game.plyClock++;
   }
@@ -996,6 +995,13 @@ void playMove(Ply ply, GameState &game) {
 
   game.previousPly = ply;
   game.turn = !game.turn;
+}
+
+void playMove(Ply ply, GameState &game) {
+  applyPly(ply, game);
+  if (game.plyClock == 0) {
+    resetHashStorage(game);
+  }
   if (game.currentPosition < REPETITION_HISTORY_SIZE) {
     game.lastHashs[game.currentPosition++] = generateZobristHash(game);
   }

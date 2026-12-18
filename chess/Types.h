@@ -103,28 +103,8 @@ struct Move {
   struct Ply black;
 };
 
-// struct _PackedRow {
-//   byte a : 4;
-//   byte b : 4;
-//   byte c : 4;
-//   byte d : 4;
-//   byte e : 4;
-//   byte f : 4;
-//   byte g : 4;
-//   byte h : 4;
-// };
-// // Stores a snapshot of the chess board, used for checking three-fold repetition
-// // Only 100 previous positions need stored, due to the fifty-move rule
-// // Will use ~3.4kB, a large memory spend but within budget
-// struct Position {
-//   _PackedRow rows[8];
-//   byte availableMoves : 8; // Instead of storing castling / enpassant rights, we store the number of available moves, as this will change depending on those rights
-//   byte turn : 1;
-//   byte : 7;
-// };
-
-// Stores all variables relating to the current game state 
-struct GameState {
+// Rule state needed to validate and apply moves, without UI or repetition history.
+struct Position {
   bool turn; // 0 = white, 1 = black
 
   // 2D array that stored the postions of pieces
@@ -133,7 +113,6 @@ struct GameState {
   // Copy of board used in move validation
   // Piece hypotheticalBoard[8][8];
 
-  struct Ply selectedPly; // Coords for both squares for the current half-move
   struct Ply previousPly; // Coords for both squares for the last half-move
 
   //                               white          black
@@ -148,7 +127,10 @@ struct GameState {
 
   // Clock for use in 50 move rule; 50 moves reached when clock reaches 100
   uint8_t plyClock;
+};
 
+struct GameState : Position {
+  struct Ply selectedPly;
   bool selectingPiece;   // true for the first press, false for the second press
   bool promotingPiece;   // Promotion menu activity indicator
   bool cancelPromotion;  // Flag to cancel the promotion menu

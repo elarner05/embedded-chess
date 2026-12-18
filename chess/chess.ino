@@ -7,9 +7,6 @@
   Testing and optimizations
   Split the main functions into sub-divided sections (remove that hellish looking nested mess)
 
-  Version 3
-  Chess AI
-  
     IDEAS:
   Go back moves and then jump to where it is being played
   Play from here button
@@ -25,9 +22,26 @@
 #include "Draw.h"
 #include "Game.h"
 #include "Notation.h"
+#include "Engine.h"
 
+constexpr bool BOT_ENABLED = true;
+constexpr bool BOT_PLAYS_BLACK = true;
+constexpr unsigned long BOT_THINK_TIME_MS = 10000UL;
 
 TSPoint p;
+
+static void runBotTurn() {
+  if (!BOT_ENABLED || game.turn != BOT_PLAYS_BLACK || checkForGameOver(game)) return;
+
+  Ply move;
+  if (!engineMove(game, BOT_THINK_TIME_MS, move)) {
+    Serial.println(F("Bot could not find a legal move."));
+    return;
+  }
+  game.selectedPly = move;
+  handleMove(game);
+  lastPress = millis();
+}
 
 // Setup of the main data singletons and the touchscreen
 void setup() {
@@ -56,6 +70,7 @@ void setup() {
   drawNotation();
   drawButtons();
   drawBoard(game.board);
+  runBotTurn();
 }
 
 // Main loop function
@@ -99,6 +114,7 @@ void loop() {
   if (game.promotingPiece) { // if the promotion menu is being displayed
     game.promotingPiece = false;
     runPromotingPiece(square, game);
+    runBotTurn();
     
 
   } else if (game.selectingPiece) {  // first press for the current ply
@@ -108,6 +124,7 @@ void loop() {
   } else {  // second press for the current ply
     runSecondPress(square, game);
     game.selectingPiece = true;
+    runBotTurn();
   }
 }
 
