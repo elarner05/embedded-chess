@@ -28,12 +28,15 @@ void updateSquare(Square square, Piece board[8][8]) {
 } 
 
 // draw / delete the indicators on the squares the selected piece can move to
-void draw_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]) {
+void draw_possible_moves(GameState &game) {
+  const Ply previousPly = game.previousPly;
+  const Square from = game.selectedPly.from;
+  const auto &board = game.board;
   Color color;
 
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
-      if (validMove(selectedPly.from.x, selectedPly.from.y, x, y, previousPly, board)) {
+      if (validMove(from.x, from.y, x, y, game)) {
         if (board[y][x] == BLANK_SPACE) {
           tft.fillCircle(BOARD_BUFFER + (x)*SQUARE_SIZE + 15, (y)*SQUARE_SIZE + 15, 4, DARK_OLIVE);
 
@@ -73,15 +76,16 @@ void draw_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]) {
       }
     }
   }
-  game.passantAlert = false;
-  game.castleAlert = false;
 }
-void delete_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]) {
+void delete_possible_moves(GameState &game) {
+  const Ply previousPly = game.previousPly;
+  const Square from = game.selectedPly.from;
+  const auto &board = game.board;
   Color color;
 
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
-      if (validMove(selectedPly.from.x, selectedPly.from.y, x, y, previousPly, board)) {
+      if (validMove(from.x, from.y, x, y, game)) {
         if (board[y][x] == BLANK_SPACE) {
           if (previousPly.from.x == x && previousPly.from.y == y) {
             color = OLIVE;
@@ -128,8 +132,6 @@ void delete_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]) 
       }
     }
   }
-  game.passantAlert = false;
-  game.castleAlert = false;
 }
 
 

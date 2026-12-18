@@ -26,13 +26,10 @@ void similarPieces(struct GameState &game, Square targetSquare, Piece targetType
   uint8_t nextSquare = 0;
 
 
-  bool passantBefore = game.passantAlert;
-  bool castleBefore = game.castleAlert;
-
   for (uint8_t y1 = 0;y1<8;y1++) {
     for (uint8_t x1 = 0;x1<8;x1++) {
       if (game.board[y1][x1] == targetType) {
-        if (validMove(x1, y1, targetSquare.x, targetSquare.y, game.previousPly, game.board)) {
+        if (validMove(x1, y1, targetSquare.x, targetSquare.y, game)) {
           struct Square square = {x1, y1, 0};
           dst[nextSquare] = square;
           nextSquare++;
@@ -45,8 +42,6 @@ void similarPieces(struct GameState &game, Square targetSquare, Piece targetType
   struct Square end = {0, 0, 3};
   dst[nextSquare] = end;
 
-  game.passantAlert = passantBefore;
-  game.castleAlert = castleBefore;
 }
 
 
@@ -495,32 +490,18 @@ void updateNotation() {
 
   if (notation.notationPaneNo > 0) {
     for (uint16_t plyIndex = 0; plyIndex<MAX_LINES_PER_PANE * 2 * (notation.notationPaneNo); plyIndex++) {
-      struct Ply lastPly;
-      if (plyIndex > 0) {lastPly=notation.moves[plyIndex-1];}
-      validMove(notation.moves[plyIndex].from.x, notation.moves[plyIndex].from.y, notation.moves[plyIndex].to.x, notation.moves[plyIndex].to.y, lastPly, game.board);
-      playMove(notation.moves[plyIndex], game.board);
-      game.turn = (game.turn == 0) ? 1 : 0;
+      playMove(notation.moves[plyIndex], game);
     }
   }
 
   for (uint16_t plyIndex = MAX_LINES_PER_PANE * 2 * notation.notationPaneNo; plyIndex<MAX_LINES_PER_PANE * 2 * (notation.notationPaneNo+1); plyIndex+=2) {
     uint16_t moveNumber = plyIndex/2 + 1;
     const uint16_t moveIndex = plyIndex/2;
-    struct Ply lastPly;if (plyIndex > 0) {lastPly=notation.moves[plyIndex-1];}
     
     // Skip drawing if already drawn
-    if (notation.lastDrawnPlyNumber>=plyIndex+1) {
-      struct Ply currentPly = notation.moves[plyIndex];
-      validMove(currentPly.from.x, currentPly.from.y, currentPly.to.x, currentPly.to.y, lastPly, game.board);
-      playMove(currentPly, game.board);
-      game.turn = (game.turn == 0) ? 1 : 0;
-
-      lastPly = notation.moves[plyIndex];
-      currentPly = notation.moves[plyIndex+1];
-
-      validMove(currentPly.from.x, currentPly.from.y, currentPly.to.x, currentPly.to.y, lastPly, game.board);
-      playMove(currentPly, game.board);
-      game.turn = (game.turn == 0) ? 1 : 0;
+    if (notation.lastDrawnPlyNumber>=plyIndex+1 && plyIndex+1<notation.currentPlyNumber) {
+      playMove(notation.moves[plyIndex], game);
+      playMove(notation.moves[plyIndex+1], game);
 
       currentRow+=8;
       currentCol =2;
@@ -528,7 +509,7 @@ void updateNotation() {
       continue;
     }
 
-    if (plyIndex > notation.currentPlyNumber-1 && !checkForDraw(game)) { // Break if reached last move and game has not ended
+    if (plyIndex > notation.currentPlyNumber-1 && !checkForGameOver(game)) {
       break;
     }
 
@@ -736,9 +717,7 @@ void updateNotation() {
         plyChars[plyCharsIndex] =  ASCII::CHAR_O;plyCharsIndex++;
       }
     }
-    validMove(currentPly.from.x, currentPly.from.y, currentPly.to.x, currentPly.to.y, lastPly, game.board);
-    playMove(currentPly, game.board);
-    game.turn = (game.turn == 0) ? 1 : 0;
+    playMove(currentPly, game);
 
     // Add check as required
     if (checkForCheckmate(game)) {
@@ -777,7 +756,6 @@ void updateNotation() {
     
     plyCharsIndex = 0;
     plyChars[0]=ASCII::CHAR_NULL;plyChars[1]=ASCII::CHAR_NULL;plyChars[2]=ASCII::CHAR_NULL;plyChars[3]=ASCII::CHAR_NULL;plyChars[4]=ASCII::CHAR_NULL;plyChars[5]=ASCII::CHAR_NULL;plyChars[6]=ASCII::CHAR_NULL;plyChars[7]=ASCII::CHAR_NULL;plyChars[8]=ASCII::CHAR_NULL;
-    lastPly = notation.moves[plyIndex];
     currentPly = notation.moves[plyIndex+1];
     if (!(game.board[currentPly.from.y][currentPly.from.x] == BKING && abs(currentPly.from.x-currentPly.to.x) == 2)) {
       //Piece symbol
@@ -863,9 +841,7 @@ void updateNotation() {
         plyChars[plyCharsIndex] = ASCII::CHAR_O;plyCharsIndex++;
       }
     }
-    validMove(currentPly.from.x, currentPly.from.y, currentPly.to.x, currentPly.to.y, lastPly, game.board);
-    playMove(currentPly, game.board);
-    game.turn = (game.turn == 0) ? 1 : 0;
+    playMove(currentPly, game);
 
     // Add check as required
     if (checkForCheckmate(game)) {

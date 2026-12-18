@@ -7,6 +7,17 @@
 
 struct GameState game = { };
 
+static bool checkForCheckAfterPly(Ply ply, GameState &game, bool enPassant = false, bool castle = false);
+
+bool hasCastlingRight(const GameState &game, bool black, bool kingSide) {
+  const int rank = black ? 0 : 7;
+  const int rookFile = kingSide ? 7 : 0;
+  return !(black ? game.blackKingHasMoved : game.whiteKingHasMoved) &&
+         !game.rookMovementFlags[2 * black + kingSide] &&
+         game.board[rank][4] == (black ? BKING : WKING) &&
+         game.board[rank][rookFile] == (black ? BROOK : WROOK);
+}
+
 // Fills a board array with pieces from the initialBoard, stored in PROGMEM
 void fillBoard(Piece from[8][8]) {
   for (int y = 0;y<8;y++) {
@@ -42,9 +53,6 @@ void initGameState() {
   game.whiteKingHasMoved = false;
   game.blackKingHasMoved = false;
 
-  game.castleAlert = false;   // Flag for the "castle" move
-  game.passantAlert = false;  // Flag for the "en passant" move
-
   game.plyClock = 0;
 
   game.selectingPiece = true;     // true for the first press, false for the second press
@@ -54,7 +62,7 @@ void initGameState() {
   memset(game.lastHashs, 0, sizeof(game.lastHashs)); // sets the 100 position storage to 0
   game.currentPosition = 0;                                  // points to the first position slot
 
-  game.lastHashs[game.currentPosition] = generateZobristHash(game, (uint64_t)countAllPossibleMoves(game));
+  game.lastHashs[game.currentPosition] = generateZobristHash(game);
   game.currentPosition++;
 }
 
@@ -63,125 +71,60 @@ bool checkAttemptedPromotion(const struct GameState &game) {
   return (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WPAWN && game.selectedPly.to.y == 0) || (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BPAWN && game.selectedPly.to.y == 7);
 }
 
+static bool isEnPassant(const GameState &game, Ply ply) {
+  const Piece moving = game.board[ply.from.y][ply.from.x];
+  return (moving == WPAWN || moving == BPAWN) &&
+         ply.from.x != ply.to.x && game.board[ply.to.y][ply.to.x] == BLANK_SPACE;
+}
 
+static bool isCastling(Piece moving, Ply ply) {
+  return (moving == WKING || moving == BKING) && abs(ply.from.x - ply.to.x) == 2;
+}
 
 // The handle move logic, which runs after the second square is pressed
 void handleMove(struct GameState &game) {
   Color color;
 
   if (!game.cancelPromotion) {
+    const Ply ply = game.selectedPly;
+    const Piece moving = game.board[ply.from.y][ply.from.x];
+    const bool enPassant = isEnPassant(game, ply);
+    const bool castle = isCastling(moving, ply);
+    const Ply previousPly = game.previousPly;
     //Check if previously was in check and save location if so
     struct Square prevKingLocation = {0,0,3};
     if (checkForCheck(game)) {
       prevKingLocation = findKing(game.board, game.turn);
     }
 
-    game.turn = (game.turn == 0) ? 1 : 0;  // flip the turn value
+    playMove(ply, game);
     if (rotationOn) {
       flipRotation();
     }
-    
-    // rook move check  -  hard-coded values                           left white rook                                                                                                   right white rook                                                                                                                                    black left rook                                                                                                                              black right rook
-    if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WROOK && game.selectedPly.from.x == 0 && game.selectedPly.from.y == 7) {
-      game.rookMovementFlags[0] = true;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WROOK && game.selectedPly.from.x == 7 && game.selectedPly.from.y == 7) {
-      game.rookMovementFlags[1] = true;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BROOK && game.selectedPly.from.x == 0 && game.selectedPly.from.y == 0) {
-      game.rookMovementFlags[2] = true;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WROOK && game.selectedPly.from.x == 7 && game.selectedPly.from.y == 0) {
-      game.rookMovementFlags[3] = true;
-    }
 
-    // king move check
-    if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WKING && game.selectedPly.from.x == 4 && game.selectedPly.from.y == 7) {
-      game.whiteKingHasMoved = true;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BKING && game.selectedPly.from.x == 4 && game.selectedPly.from.y == 0) {
-      game.blackKingHasMoved = true;
+    if (enPassant) {
+      updateSquare(previousPly.to, game.board);
     }
-    if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WKING) {
-      game.kingSquares[0].x = game.selectedPly.to.x;
-      game.kingSquares[0].y = game.selectedPly.to.y;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BKING) {
-      game.kingSquares[1].x = game.selectedPly.to.x;
-      game.kingSquares[1].y = game.selectedPly.to.y;
+    if (castle) {
+      updateSquare({static_cast<byte>(ply.to.x < ply.from.x ? 0 : 7), ply.from.y, 0}, game.board);
+      updateSquare({static_cast<byte>((ply.from.x + ply.to.x) / 2), ply.from.y, 0}, game.board);
     }
-
-    // Update plyClock
-    if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WPAWN || game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BPAWN || !(game.board[game.selectedPly.to.y][game.selectedPly.to.x] == BLANK_SPACE)) {
-      game.plyClock = 0;
-      resetHashStorage(game);
-    } else {
-      game.plyClock++;
-    }
-    
-    // Move the piece
-    game.board[game.selectedPly.to.y][game.selectedPly.to.x] = game.board[game.selectedPly.from.y][game.selectedPly.from.x];
-    game.board[game.selectedPly.from.y][game.selectedPly.from.x] = BLANK_SPACE;
-
-    // Add position state to the storage
-    if (game.currentPosition < THREE_FOLD_REPETITION_MAX_PLY) { // make sure we do not go out of bounds due to logic error with 50 move rule
-      game.lastHashs[game.currentPosition] = generateZobristHash(game, countAllPossibleMoves(game));
-      game.currentPosition++;
-    } 
-
-    if (game.passantAlert == true) {
-      game.passantAlert = false;
-      game.board[game.previousPly.to.y][game.previousPly.to.x] = BLANK_SPACE;
-
-      // remove the en passanted piece in case the update board isn't called
-      updateSquare(game.previousPly.to, game.board);
-    }
-    if (game.castleAlert) {
-      game.castleAlert = false;
-      if (game.board[game.selectedPly.to.y][game.selectedPly.to.x] == WKING) {
-        if (game.selectedPly.from.x - game.selectedPly.to.x > 0) {
-          game.board[7][0] = BLANK_SPACE;
-          game.board[7][3] = WROOK;
-          struct Square s1 = {0, 7};
-          struct Square s2 = {3, 7};
-          updateSquare(s1, game.board);
-          updateSquare(s2, game.board);
-        } else {
-          game.board[7][7] = BLANK_SPACE;
-          game.board[7][5] = WROOK;
-          struct Square s1 = {7, 7};
-          struct Square s2 = {5, 7};
-          updateSquare(s1, game.board);
-          updateSquare(s2, game.board);
-        }
-      } else if (game.selectedPly.from.x - game.selectedPly.to.x > 0) {
-        game.board[0][0] = BLANK_SPACE;
-        game.board[0][3] = BROOK;
-        struct Square s1 = {0, 0};
-        struct Square s2 = {3, 0};
-        updateSquare(s1, game.board);
-        updateSquare(s2, game.board);
-      } else {
-        game.board[0][7] = BLANK_SPACE;
-        game.board[0][5] = BROOK;
-        struct Square s1 = {7, 0};
-        struct Square s2 = {5, 0};
-        updateSquare(s1, game.board);
-        updateSquare(s2, game.board);
-      }
-    }
-    //drawBoard(board);
 
     // remove last move just moved colors
-    if ((game.previousPly.from.x + game.previousPly.from.y) % 2 == 1) {
+    if ((previousPly.from.x + previousPly.from.y) % 2 == 1) {
       color = DARK_BROWN;
     } else {
       color = LIGHT_BROWN;
     }
-    tft.fillRect(BOARD_BUFFER + (game.previousPly.from.x) * SQUARE_SIZE, (game.previousPly.from.y) * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE, color);
-    drawPiece(game.board[game.previousPly.from.y][game.previousPly.from.x], game.previousPly.from.x, game.previousPly.from.y);
-    if ((game.previousPly.to.x + game.previousPly.to.y) % 2 == 1) {
+    tft.fillRect(BOARD_BUFFER + (previousPly.from.x) * SQUARE_SIZE, (previousPly.from.y) * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE, color);
+    drawPiece(game.board[previousPly.from.y][previousPly.from.x], previousPly.from.x, previousPly.from.y);
+    if ((previousPly.to.x + previousPly.to.y) % 2 == 1) {
       color = DARK_BROWN;
     } else {
       color = LIGHT_BROWN;
     }
-    tft.fillRect(BOARD_BUFFER + (game.previousPly.to.x) * SQUARE_SIZE, (game.previousPly.to.y) * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE, color);
-    drawPiece(game.board[game.previousPly.to.y][game.previousPly.to.x], game.previousPly.to.x, game.previousPly.to.y);
+    tft.fillRect(BOARD_BUFFER + (previousPly.to.x) * SQUARE_SIZE, (previousPly.to.y) * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE, color);
+    drawPiece(game.board[previousPly.to.y][previousPly.to.x], previousPly.to.x, previousPly.to.y);
 
 
     // change squares to just moved colors
@@ -197,7 +140,6 @@ void handleMove(struct GameState &game) {
     if (MAX_PLY > notation.currentPlyNumber) {
       notation.moves[notation.currentPlyNumber] = game.selectedPly;notation.currentPlyNumber++;
     }
-    game.previousPly = game.selectedPly;
     if (rotationOn) {
       updateBoard(game.previousPly, game.selectedPly, game.board);
     }
@@ -237,11 +179,18 @@ void handleMove(struct GameState &game) {
 }
 
 // Big valid move function, checks all rules (castling, en passent, check, etc)
-bool validMove(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8]) {  //                             VALIDATE                    MOVE
-  //                                            ^ en passant ^
-  // initial checks                   |--------------------------------(WHITE)-------------------------------------|      |---------------------------(BLACK)------------------------------|
-  // | check if first space blank |   |->                                                                   <-(check if own capture)->                                                   <-|
-  if (board[y1][x1] == BLANK_SPACE || (board[y1][x1] < BPAWN && board[y2][x2] < BPAWN && board[y2][x2] > BLANK_SPACE) || (board[y1][x1] > WKING && board[y2][x2] > WKING)) { return false; }
+bool validMove(int x1, int y1, int x2, int y2, GameState &game) {
+  auto &board = game.board;
+  const Ply previousPly = game.previousPly;
+  bool enPassant = false;
+  bool castle = false;
+  if (x1 < 0 || x1 > 7 || y1 < 0 || y1 > 7 || x2 < 0 || x2 > 7 || y2 < 0 || y2 > 7) {
+    return false;
+  }
+  if (!isEnemy(board[y1][x1], !game.turn) ||
+      isEnemy(board[y2][x2], !game.turn) || board[y2][x2] == WKING || board[y2][x2] == BKING) {
+    return false;
+  }
 
   // check if move is valid normally
   Piece id = board[y1][x1];
@@ -250,8 +199,8 @@ bool validMove(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8
     // The pawn has loads of move rules (e.g. en passant, first square 2 move rule, NO captures forwards...)
     if (((x1 == x2) && y2 + 1 == y1 && board[y1 - 1][x1] == BLANK_SPACE || (y1 == 6 && ((y2 + 2 == y1 && board[y1 - 1][x1] == BLANK_SPACE && board[y1 - 2][x1] == BLANK_SPACE) || y2 + 1 == y1 && board[y1 - 1][x1] == BLANK_SPACE)) && (x1 == x2)) || (abs(x1 - x2) == 1 && y2 + 1 == y1 && board[y2][x2] > WKING)) {
     } else if (
-      abs(x1 - x2) == 1 && y2 + 1 == y1 && y1 == 3 /*&& board[y2+1][x2] > WKING*/ && previousPly.from.y == 1 && previousPly.to.x == x2 && previousPly.to.y == 3 && board[previousPly.to.y][previousPly.to.x] == BPAWN) {
-      game.passantAlert = true;
+      abs(x1 - x2) == 1 && y2 + 1 == y1 && y1 == 3 && board[y2][x2] == BLANK_SPACE && previousPly.from.y == 1 && previousPly.from.x == x2 && previousPly.to.x == x2 && previousPly.to.y == 3 && board[y1][x2] == BPAWN) {
+      enPassant = true;
     } else {
       return false;
     }
@@ -261,8 +210,8 @@ bool validMove(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8
     // The pawn has loads of move rules (e.g. en passant, first square 2 move rule, NO captures forwards...)
     if (((x1 == x2) && y2 - 1 == y1 && board[y1 + 1][x1] == BLANK_SPACE || (y1 == 1 && ((y2 - 2 == y1 && board[y1 + 1][x1] == BLANK_SPACE && board[y1 + 2][x1] == BLANK_SPACE) || y2 - 1 == y1 && board[y1 + 1][x1] == BLANK_SPACE)) && (x1 == x2)) || (abs(x1 - x2) == 1 && y2 - 1 == y1 && board[y2][x2] < BPAWN && board[y2][x2] > BLANK_SPACE)) {
     } else if (
-      abs(x1 - x2) == 1 && y2 - 1 == y1 && y1 == 4 && previousPly.from.y == 6 && previousPly.to.x == x2 && previousPly.to.y == 4 && board[previousPly.to.y][previousPly.to.x] == WPAWN) {
-      game.passantAlert = true;
+      abs(x1 - x2) == 1 && y2 - 1 == y1 && y1 == 4 && board[y2][x2] == BLANK_SPACE && previousPly.from.y == 6 && previousPly.from.x == x2 && previousPly.to.x == x2 && previousPly.to.y == 4 && board[y1][x2] == WPAWN) {
+      enPassant = true;
     } else {
       return false;
     }
@@ -391,49 +340,36 @@ bool validMove(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8
     //int game.whiteKingHasMoved = false;
     //int game.blackKingHasMoved = false;
 
-  } else if (id == WKING) {
-    // The king can move a maximum of one in any direction
-    if (!(abs(x1 - x2) > 1 || abs(y1 - y2) > 1)) {
-    } else if ((!game.whiteKingHasMoved) && abs(x1 - x2) == 2 && abs(y1 - y2) == 0) {
-      if ((x1 - x2 > 0 && !game.rookMovementFlags[0] && board[7][3] == BLANK_SPACE && board[7][2] == BLANK_SPACE && board[7][1] == BLANK_SPACE) || (x1 - x2 < 0 && !game.rookMovementFlags[1] && board[7][5] == BLANK_SPACE)) {
-        game.castleAlert = true;
-      } else {
+  } else if (id == WKING || id == BKING) {
+    if (abs(x1 - x2) > 1 || abs(y1 - y2) > 1) {
+      const bool kingSide = x2 > x1;
+      if (x1 != 4 || y1 != (game.turn ? 0 : 7) || y2 != y1 || abs(x1 - x2) != 2 ||
+          !hasCastlingRight(game, game.turn, kingSide)) {
         return false;
       }
-    } else {
-      return false;
-    }
-
-  } else if (id == BKING) {
-    // The king can move a maximum of one in any direction
-    if (!(abs(x1 - x2) > 1 || abs(y1 - y2) > 1)) {
-    } else if ((!game.blackKingHasMoved) && abs(x1 - x2) == 2 && abs(y1 - y2) == 0) {
-      if ((x1 - x2 > 0 && !game.rookMovementFlags[2] && board[0][3] == BLANK_SPACE && board[0][2] == BLANK_SPACE && board[0][1] == BLANK_SPACE) || (x1 - x2 < 0 && !game.rookMovementFlags[3] && board[0][5] == BLANK_SPACE)) {
-        game.castleAlert = true;
-      } else {
-        return false;
+      for (int file = kingSide ? 5 : 1; file <= (kingSide ? 6 : 3); ++file) {
+        if (board[y1][file] != BLANK_SPACE) {
+          return false;
+        }
       }
-    } else {
-      return false;
+      castle = true;
     }
   }
 
   // check if king is capturable after move
 
 
-  if (game.castleAlert) {
-    if (checkForCheck(game)) { game.castleAlert = false; return false; }  // starts in check
-    if (x1 - x2 > 0) {
-      struct Ply ply = {{x1, y1, 0}, {x2+1, y2, 0}};
-      if (checkForCheckAfterPly(ply, game)) {game.castleAlert = false;return false;}  /// passes through check
-    } else if (x1 - x2 < 0) {
-      struct Ply ply = {{x1, y1, 0}, {x2-1, y2, 0}};
-      if (checkForCheckAfterPly(ply, game)) {game.castleAlert = false;return false;}  /// passes through check
+  if (castle) {
+    const Ply transit = {{static_cast<byte>(x1), static_cast<byte>(y1), 0},
+                         {static_cast<byte>((x1 + x2) / 2), static_cast<byte>(y1), 0}};
+    if (checkForCheck(game) || checkForCheckAfterPly(transit, game)) {
+      return false;
     }
   }
 
-  struct Ply move = {{x1, y1, 0}, {x2, y2, 0}};
-  if (checkForCheckAfterPly(move, game)) {
+  const Ply move = {{static_cast<byte>(x1), static_cast<byte>(y1), 0},
+                    {static_cast<byte>(x2), static_cast<byte>(y2), 0}};
+  if (checkForCheckAfterPly(move, game, enPassant, castle)) {
 
     return false;
   }
@@ -607,51 +543,44 @@ bool checkForCheck(struct GameState &game) {
   return false;
 }
 
-// Move a piece and check for check; does not check validity of ply; does not check castling or promotion properly as these should not affect whether the position is check or not
-bool checkForCheckAfterPly(const struct Ply ply, struct GameState &game) {
-    Piece fromPiece = game.board[ply.from.y][ply.from.x];
-    Piece toPiece = game.board[ply.to.y][ply.to.x];
+static bool checkForCheckAfterPly(Ply ply, GameState &game, bool enPassant, bool castle) {
+  auto &board = game.board;
+  const Piece moving = board[ply.from.y][ply.from.x];
+  const Piece captured = board[ply.to.y][ply.to.x];
+  const Square oldKing = game.kingSquares[game.turn];
+  const bool kingMoved = moving == WKING || moving == BKING;
+  const int rookFrom = ply.to.x < ply.from.x ? 0 : 7;
+  const int rookTo = (ply.from.x + ply.to.x) / 2;
+  Piece specialPiece = BLANK_SPACE;
 
-    if (game.passantAlert) {
-      game.board[game.previousPly.to.y][game.previousPly.to.x] = BLANK_SPACE;
-    }
+  if (enPassant) {
+    specialPiece = board[ply.from.y][ply.to.x];
+    board[ply.from.y][ply.to.x] = BLANK_SPACE;
+  } else if (castle) {
+    specialPiece = board[ply.from.y][rookFrom];
+    board[ply.from.y][rookTo] = specialPiece;
+    board[ply.from.y][rookFrom] = BLANK_SPACE;
+  }
+  if (kingMoved) {
+    game.kingSquares[game.turn] = ply.to;
+  }
+  board[ply.to.y][ply.to.x] = moving;
+  board[ply.from.y][ply.from.x] = BLANK_SPACE;
 
-    // If the moved piece is a king, update its position (since checkForCheck uses it)
-    int oldKx = -1, oldKy = -1;
-    if (fromPiece == WKING) {
-        oldKx = game.kingSquares[0].x;
-        oldKy = game.kingSquares[0].y;
-        game.kingSquares[0] = { ply.to.x, ply.to.y };
-    } else if (fromPiece == BKING) {
-        oldKx = game.kingSquares[1].x;
-        oldKy = game.kingSquares[1].y;
-        game.kingSquares[1] = { ply.to.x, ply.to.y };
-    }
+  const bool inCheck = checkForCheck(game);
 
-
-    game.board[ply.to.y][ply.to.x] = fromPiece;
-    game.board[ply.from.y][ply.from.x] = BLANK_SPACE;
-
-    bool inCheck = checkForCheck(game);
-
-    game.board[ply.from.y][ply.from.x] = fromPiece;
-    game.board[ply.to.y][ply.to.x] = toPiece;
-
-    if (game.passantAlert) {
-      if (fromPiece == BPAWN) {
-        game.board[game.previousPly.to.y][game.previousPly.to.x] = WPAWN;
-      } else {
-        game.board[game.previousPly.to.y][game.previousPly.to.x] = BPAWN;
-      }
-    }
-
-    // Restore king position if changed
-    if (fromPiece == WKING && oldKx != -1)
-        game.kingSquares[0] = { oldKx, oldKy };
-    else if (fromPiece == BKING && oldKx != -1)
-        game.kingSquares[1] = { oldKx, oldKy };
-
-    return inCheck;
+  board[ply.from.y][ply.from.x] = moving;
+  board[ply.to.y][ply.to.x] = captured;
+  if (kingMoved) {
+    game.kingSquares[game.turn] = oldKing;
+  }
+  if (enPassant) {
+    board[ply.from.y][ply.to.x] = specialPiece;
+  } else if (castle) {
+    board[ply.from.y][rookFrom] = specialPiece;
+    board[ply.from.y][rookTo] = BLANK_SPACE;
+  }
+  return inCheck;
 }
 
 // // Checks if the move is valid, without checking if the king is in "check"
@@ -846,30 +775,22 @@ struct Square findKing(const Piece board[8][8], const bool turn) {
 
 
 // Counts all the possible moves the selected piece can move
-uint8_t countPossibleMoves(Ply previousPly, Ply selectedPly, Piece board[8][8]) {
+uint8_t countPossibleMoves(Ply selectedPly, GameState &game) {
   uint8_t numberOfMoves = 0;
-  bool passantBefore = game.passantAlert;
-  bool castleBefore = game.castleAlert;
 
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
-      if (validMove(selectedPly.from.x, selectedPly.from.y, x, y, previousPly, board)) {
+      if (validMove(selectedPly.from.x, selectedPly.from.y, x, y, game)) {
         numberOfMoves++;
-        game.passantAlert = passantBefore;
-        game.castleAlert = castleBefore;   // reset flags for every move, preventing untrackable errors
       }
     }
   }
-  game.passantAlert = passantBefore; 
-  game.castleAlert = castleBefore; // reset flags to their original state
   return numberOfMoves;
 }
 
 // Counts all the possible moves all pieces can play
 uint8_t countAllPossibleMoves(struct GameState &game) {
   uint8_t numberOfMoves = 0;
-  bool passantBefore = game.passantAlert;
-  bool castleBefore = game.castleAlert;
 
   for (int y1 = 0;y1<8;y1++) {
     for (int x1 = 0;x1<8;x1++) {
@@ -879,17 +800,13 @@ uint8_t countAllPossibleMoves(struct GameState &game) {
 
       for (int y2 = 0; y2 < 8; y2++) {
         for (int x2 = 0; x2 < 8; x2++) {
-          if (validMove(x1, y1, x2, y2, game.previousPly, game.board)) {
+          if (validMove(x1, y1, x2, y2, game)) {
             numberOfMoves++;
-            game.passantAlert = passantBefore;
-            game.castleAlert = castleBefore;   // reset flags for every move, preventing untrackable errors
           }
         }
       }
     }
   }
-  game.passantAlert = passantBefore;
-  game.castleAlert = castleBefore;
   return numberOfMoves;
 }
 
@@ -899,19 +816,15 @@ void resetHashStorage(struct GameState &gameState) {
   gameState.currentPosition = 0;                                  // points to the first position slot
 }
 
-// Checks the stored positions for positions that occur three times
+// Checks whether the current position has occurred three times.
 bool checkForThreeFoldRepetition(const struct GameState &gameState) {
-  for (int i = 0; i < gameState.currentPosition-1; i++) {
-    int occurences = 1;
-    
-
-    for (int j = i+1; j < gameState.currentPosition;j++) {
-      if (memcmp(&gameState.lastHashs[i], &gameState.lastHashs[j], sizeof(uint64_t)) == 0) {
-        occurences++;
-      }
-    }
-
-    if (occurences >= 3) {
+  if (gameState.currentPosition < 3) {
+    return false;
+  }
+  const uint64_t current = gameState.lastHashs[gameState.currentPosition - 1];
+  int occurrences = 1;
+  for (int i = 0; i < gameState.currentPosition - 1; ++i) {
+    if (gameState.lastHashs[i] == current && ++occurrences == 3) {
       return true;
     }
   }
@@ -1006,7 +919,7 @@ bool check50MoveRule(const struct GameState &game) {
 }
 bool checkForDraw(struct GameState &game) {
   if (countAllPossibleMoves(game) == 0) {
-    return true;
+    return !checkForCheck(game);
   } 
 
   if (checkForInsufficientMaterial(game)) {
@@ -1021,7 +934,6 @@ bool checkForDraw(struct GameState &game) {
     return true;
   }
   
-  // three-fold repetition should be added
   return false;
 }
 bool checkForGameOver(struct GameState &game) {
@@ -1032,99 +944,60 @@ bool checkForGameOver(struct GameState &game) {
 }
 
 
-// Plays a ply on the given board, updating flags but not updating the screen
-void playMove(Ply ply, Piece from[8][8]) {
-  if (from[ply.from.y][ply.from.x] == WROOK && ply.from.x == 0 && ply.from.y == 7) {
-    game.rookMovementFlags[0] = true;
-  } else if (from[ply.from.y][ply.from.x] == WROOK && ply.from.x == 7 && ply.from.y == 7) {
-    game.rookMovementFlags[1] = true;
-  } else if (from[ply.from.y][ply.from.x] == BROOK && ply.from.x == 0 && ply.from.y == 0) {
-    game.rookMovementFlags[2] = true;
-  } else if (from[ply.from.y][ply.from.x] == WROOK && ply.from.x == 7 && ply.from.y == 0) {
-    game.rookMovementFlags[3] = true;
+static void revokeRookRight(GameState &game, Piece piece, Square square) {
+  if (square.x != 0 && square.x != 7) {
+    return;
   }
+  if (piece == WROOK && square.y == 7) {
+    game.rookMovementFlags[square.x == 7] = true;
+  } else if (piece == BROOK && square.y == 0) {
+    game.rookMovementFlags[2 + (square.x == 7)] = true;
+  }
+}
 
-  // king move check
-  if (from[ply.from.y][ply.from.x] == WKING && ply.from.x == 4 && ply.from.y == 7) {
+// Applies a validated move for both live play and notation replay.
+void playMove(Ply ply, GameState &game) {
+  auto &board = game.board;
+  const Piece moving = board[ply.from.y][ply.from.x];
+  const Piece captured = board[ply.to.y][ply.to.x];
+  const bool pawnMoved = moving == WPAWN || moving == BPAWN;
+  const bool enPassant = isEnPassant(game, ply);
+  revokeRookRight(game, moving, ply.from);
+  revokeRookRight(game, captured, ply.to);
+  if (moving == WKING) {
     game.whiteKingHasMoved = true;
-  } else if (from[ply.from.y][ply.from.x] == BKING && ply.from.x == 4 && ply.from.y == 0) {
+    game.kingSquares[0] = ply.to;
+  } else if (moving == BKING) {
     game.blackKingHasMoved = true;
-  }
-  if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WKING) {
-      game.kingSquares[0].x = game.selectedPly.to.x;
-      game.kingSquares[0].y = game.selectedPly.to.y;
-    } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BKING) {
-      game.kingSquares[1].x = game.selectedPly.to.x;
-      game.kingSquares[1].y = game.selectedPly.to.y;
-    }
-
-  if (from[ply.from.y][ply.from.x] == WPAWN && ply.to.y == 0) {
-    if (ply.to.promo==3) {
-      from[ply.from.y][ply.from.x] = WQUEEN;  // Directly changes the pawn to the piece
-
-    } else if (ply.to.promo==2) {
-      from[ply.from.y][ply.from.x] = WROOK;
-
-    } else if (ply.to.promo==1) {
-      from[ply.from.y][ply.from.x] = WBISHOP;
-
-    } else if (ply.to.promo==0) {
-      from[ply.from.y][ply.from.x] = WKNIGHT;
-
-    }
-  } else if (from[ply.from.y][ply.from.x] == BPAWN && ply.to.y == 7) {
-    if (ply.to.promo==3) {
-      from[ply.from.y][ply.from.x] = BQUEEN;  // Directly changes the pawn to the piece
-
-    } else if (ply.to.promo==2) {
-      from[ply.from.y][ply.from.x] = BROOK;
-
-    } else if (ply.to.promo==1) {
-      from[ply.from.y][ply.from.x] = BBISHOP;
-
-    } else if (ply.to.promo==0) {
-      from[ply.from.y][ply.from.x] = BKNIGHT;
-    }
+    game.kingSquares[1] = ply.to;
   }
 
-  // Update plyClock
-    if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WPAWN || game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BPAWN || !(game.board[game.selectedPly.to.y][game.selectedPly.to.x] == BLANK_SPACE)) {
-      game.plyClock = 0;
-      resetHashStorage(game);
-    } else {
-      game.plyClock++;
-    }
-
-  from[ply.to.y][ply.to.x] = from[ply.from.y][ply.from.x];
-  from[ply.from.y][ply.from.x] = BLANK_SPACE;
-
-// Add position state to the storage
-  if (game.currentPosition < THREE_FOLD_REPETITION_MAX_PLY) { // make sure we do not go out of bounds due to logic error with 50 move rule
-    game.lastHashs[game.currentPosition] = generateZobristHash(game, countAllPossibleMoves(game));
-    game.currentPosition++;
-  } 
-
-  if (game.passantAlert == true) {
-    game.passantAlert = false;
-    from[game.previousPly.to.y][game.previousPly.to.x] = BLANK_SPACE;
+  if (pawnMoved || captured != BLANK_SPACE) {
+    game.plyClock = 0;
+    resetHashStorage(game);
+  } else {
+    game.plyClock++;
   }
-  if (game.castleAlert) {
-    game.castleAlert = false;
-    if (from[ply.to.y][ply.to.x] == WKING) {
-      if (ply.from.x - ply.to.x > 0) {
-        from[7][0] = BLANK_SPACE;
-        from[7][3] = WROOK;
-      } else {
-        from[7][7] = BLANK_SPACE;
-        from[7][5] = WROOK;
-      }
-    } else if (ply.from.x - ply.to.x > 0) {
-      from[0][0] = BLANK_SPACE;
-      from[0][3] = BROOK;
-    } else {
-      from[0][7] = BLANK_SPACE;
-      from[0][5] = BROOK;
-    }
+
+  Piece placed = moving;
+  if ((moving == WPAWN && ply.to.y == 0) || (moving == BPAWN && ply.to.y == 7)) {
+    placed = static_cast<Piece>((moving == WPAWN ? WKNIGHT : BKNIGHT) + ply.to.promo);
+  }
+  board[ply.to.y][ply.to.x] = placed;
+  board[ply.from.y][ply.from.x] = BLANK_SPACE;
+  if (enPassant) {
+    board[ply.from.y][ply.to.x] = BLANK_SPACE;
+  } else if (isCastling(moving, ply)) {
+    const int rookFrom = ply.to.x < ply.from.x ? 0 : 7;
+    const int rookTo = (ply.from.x + ply.to.x) / 2;
+    board[ply.from.y][rookTo] = board[ply.from.y][rookFrom];
+    board[ply.from.y][rookFrom] = BLANK_SPACE;
+  }
+
+  game.previousPly = ply;
+  game.turn = !game.turn;
+  if (game.currentPosition < REPETITION_HISTORY_SIZE) {
+    game.lastHashs[game.currentPosition++] = generateZobristHash(game);
   }
 }
 

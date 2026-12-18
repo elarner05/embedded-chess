@@ -59,8 +59,8 @@ extern int8_t lineHeightMulitipiler;
 void flipRotation();
 
 void updateSquare(Square square, Piece board[8][8]);
-void draw_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]);
-void delete_possible_moves(Ply previousPly, Ply selectedPly, Piece board[8][8]);
+void draw_possible_moves(GameState &game);
+void delete_possible_moves(GameState &game);
 void displayPromotionMenu();
 void _testCharacters();
 int8_t drawCharacter(uint16_t x, uint16_t y, Color color, ASCII code);

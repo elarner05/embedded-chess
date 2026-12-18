@@ -15,23 +15,43 @@ uint64_t readZobristFromProgmem(const uint64_t *ptr) {
 }
 
 // Generates a Zobrist Hash solely for use in three-fold repetition; does not require TT support
-uint64_t generateZobristHash(const GameState &gameState, uint64_t availableMoves) {
+uint64_t generateZobristHash(GameState &gameState) {
   uint64_t hash = 0;
   for (int y = 0; y < 8; y++) {
     for (int x = 0; x < 8; x++) {
-      Piece p = game.board[y][x];
+      Piece p = gameState.board[y][x];
       if (p > BLANK_SPACE) {
-        const uint64_t *ptr = &zobristTable[p][y][x];
+        const uint64_t *ptr = &zobristTable[p - 1][y][x];
         hash ^= readZobristFromProgmem(ptr);
       }
     }
   }
-  if (game.turn) {
+  if (gameState.turn) {
     hash ^= readZobristFromProgmem(&zobristTurn);
   }
 
 
-  hash ^= ((uint64_t)availableMoves * 0x9E3779B97F4A7C15ULL);
+  uint8_t rights = 0;
+  for (int side = 0; side < 2; ++side) {
+    for (int wing = 0; wing < 2; ++wing) {
+      if (hasCastlingRight(gameState, side, wing)) {
+        rights |= 1 << (side * 2 + wing);
+      }
+    }
+  }
 
-  return hash;
+  // An en passant target matters only when a legal capture exists.
+  const Square last = gameState.previousPly.to;
+  const int targetRank = gameState.turn ? 5 : 2;
+  const Piece pawn = gameState.turn ? BPAWN : WPAWN;
+  if (last.y == (gameState.turn ? 4 : 3) && gameState.board[targetRank][last.x] == BLANK_SPACE) {
+    for (int file = last.x - 1; file <= last.x + 1; file += 2) {
+      if (file >= 0 && file < 8 && gameState.board[last.y][file] == pawn &&
+          validMove(file, last.y, last.x, targetRank, gameState)) {
+        rights |= (last.x + 1) << 4;
+        break;
+      }
+    }
+  }
+  return hash ^ (rights * 0x9E3779B97F4A7C15ULL);
 }

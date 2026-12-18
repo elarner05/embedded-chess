@@ -196,30 +196,22 @@ void runPromotingPiece(struct Square &square, struct GameState &game) {
 
   } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == WPAWN) {
     if (ny == 0) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = WQUEEN;  // Directly changes the pawn to the piece ; see first line after promote menu
       game.selectedPly.to.promo = 3;
     } else if (ny == game.selectedPly.to.y + 1) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = WROOK;
       game.selectedPly.to.promo = 2;
     } else if (ny == game.selectedPly.to.y + 2) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = WBISHOP;
       game.selectedPly.to.promo = 1;
     } else if (ny == game.selectedPly.to.y + 3) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = WKNIGHT;
       game.selectedPly.to.promo = 0;
     }
   } else if (game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BPAWN) {
     if (ny == game.selectedPly.to.y) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = BQUEEN;  // Directly changes the pawn to the piece ; see first line after promote menu
       game.selectedPly.to.promo = 3;
     } else if (ny == game.selectedPly.to.y - 1) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = BROOK;
       game.selectedPly.to.promo = 2;
     } else if (ny == game.selectedPly.to.y - 2) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = BBISHOP;
       game.selectedPly.to.promo = 1;
     } else if (ny == game.selectedPly.to.y - 3) {
-      game.board[game.selectedPly.from.y][game.selectedPly.from.x] = BKNIGHT;
       game.selectedPly.to.promo = 0;
     }
   }
@@ -240,7 +232,7 @@ void runFirstPress(struct Square &square, struct GameState &game) {
     game.selectedPly.from.y = square.y;
     if (!(game.board[game.selectedPly.from.y][game.selectedPly.from.x] == BLANK_SPACE)) {
 
-      draw_possible_moves(game.previousPly, game.selectedPly, game.board);
+      draw_possible_moves(game);
 
       tft.fillRect(BOARD_BUFFER + square.x * SQUARE_SIZE, square.y * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE, KHAKI);
       drawPiece(game.board[square.y][square.x], square.x, square.y);
@@ -250,11 +242,11 @@ void runFirstPress(struct Square &square, struct GameState &game) {
 }
 
 void runSecondPress(struct Square &square, struct GameState &game) {
-  delete_possible_moves(game.previousPly, game.selectedPly, game.board);
+  delete_possible_moves(game);
   game.selectedPly.to.x = square.x;
   game.selectedPly.to.y = square.y;
 
-  if (validMove(game.selectedPly.from.x, game.selectedPly.from.y, game.selectedPly.to.x, game.selectedPly.to.y, game.previousPly, game.board)) {
+  if (validMove(game.selectedPly.from.x, game.selectedPly.from.y, game.selectedPly.to.x, game.selectedPly.to.y, game)) {
     if (checkAttemptedPromotion(game)) {
       displayPromotionMenu();
       game.promotingPiece = true;

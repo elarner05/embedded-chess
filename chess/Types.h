@@ -6,7 +6,7 @@
 #include <Arduino.h>
 
 
-constexpr uint8_t THREE_FOLD_REPETITION_MAX_PLY = 100;
+constexpr uint8_t REPETITION_HISTORY_SIZE = 101;
 
 // Assign human-readable names to some common 16-bit color values:
 enum Color : uint16_t {
@@ -146,9 +146,6 @@ struct GameState {
   bool whiteKingHasMoved;
   bool blackKingHasMoved;
 
-  bool castleAlert;  // Flag for the "castle" move
-  bool passantAlert; // Flag for the "en passant" move
-
   // Clock for use in 50 move rule; 50 moves reached when clock reaches 100
   uint8_t plyClock;
 
@@ -156,7 +153,7 @@ struct GameState {
   bool promotingPiece;   // Promotion menu activity indicator
   bool cancelPromotion;  // Flag to cancel the promotion menu
 
-  // Storage for last 100 position states, to check three-fold repetition
-  uint64_t lastHashs[THREE_FOLD_REPETITION_MAX_PLY];
+  // The starting position plus up to 100 reversible half-moves.
+  uint64_t lastHashs[REPETITION_HISTORY_SIZE];
   uint8_t currentPosition;
 };

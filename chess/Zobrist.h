@@ -134,8 +134,6 @@ const uint64_t zobristTable[12][8][8] PROGMEM = { { // 12 piece types, 8x8 board
 
 // Zobrist Bitstring for the which turn it is
 const uint64_t zobristTurn PROGMEM = 0xC0F3DCF2912BB38FULL;
-// Zobrist Bitstring for the number of available moves in the position
-const uint64_t zobristMoves PROGMEM = 0x135A46106BAA9A7EULL; // uses available moves instead of castling and en passant rights because it is impossible to use a even slightly functional transposition table on an embedded system, so correctness is not needed; only one history is considered
 
 uint64_t readZobristFromProgmem(const uint64_t *ptr);
-uint64_t generateZobristHash(const GameState &gameState, uint64_t availableMoves);
+uint64_t generateZobristHash(GameState &gameState);

@@ -32,15 +32,15 @@ void initGameState();
 
 bool checkAttemptedPromotion(const struct GameState &game);
 void handleMove(struct GameState &game);
-bool validMove(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8]);
+bool validMove(int x1, int y1, int x2, int y2, GameState &game);
+bool hasCastlingRight(const GameState &game, bool black, bool kingSide);
 bool inBounds(int8_t x, int8_t y);
 bool isEnemy(Piece p, bool turn);
 bool checkForCheck(struct GameState &game);
-bool checkForCheckAfterPly(const struct Ply ply, struct GameState &game);
 // bool validMoveWithoutCheck(int x1, int y1, int x2, int y2, Ply previousPly, Piece board[8][8]);
 void fillBoard(Piece from[8][8]);
 struct Square findKing(const Piece board[8][8], const bool turn);
-uint8_t countPossibleMoves(Ply previousPly, Ply selectedPly, Piece board[8][8]);
+uint8_t countPossibleMoves(Ply selectedPly, GameState &game);
 uint8_t countAllPossibleMoves(struct GameState &game);
 
 void resetHashStorage(struct GameState &game);
@@ -50,5 +50,5 @@ bool checkForInsufficientMaterial(const struct GameState &game);
 bool check50MoveRule(const struct GameState &game);                  
 bool checkForDraw(struct GameState &game);
 bool checkForGameOver(struct GameState &game);
-void playMove(Ply ply, Piece from[8][8]);
+void playMove(Ply ply, GameState &game);
 void printBoard(Piece board[8][8]);
